@@ -303,6 +303,68 @@ void *ROOT::Internal::TTreeReaderValueBase::GetAddress()
    return (Byte_t *)fProxy->GetWhere();
 }
 
+std::function<void(void *)> ROOT::Internal::TTreeReaderValueBase::SetAddress(void *addr, void *addrOfAddr)
+{
+   // assume we are connected to a TTreeReader and in turn it is connected to a TTree and we have information about
+   // the data type of the branch
+   assert(fTreeReader);
+   assert(fTreeReader->fTree);
+   assert(fDict);
+
+   if (!fProxy) {
+      // Most probably this is a case of a missing branch that has not been found yet, we can just return early
+      return nullptr;
+   }
+
+   TClass *cl{nullptr};
+   EDataType dt{EDataType::kOther_t};
+   auto *selectedDict = [&] { return (fActualDict && fDict && fActualDict != fDict) ? fActualDict : fDict; }();
+
+   if (fHaveLeaf && fLeaf) {
+      // Case of a leaf data member
+      fLeaf->SetAddress(addr);
+      // prepare_proxy();
+      fProxy->fRead = -1;
+      fProxy->fWhere = addr;
+      return nullptr;
+   } else if (auto dictAsClass = dynamic_cast<TClass *>(selectedDict)) {
+      // Case of non-POD top-level branch
+      cl = dictAsClass;
+      if (strcmp(cl->GetName(), "TClonesArray") != 0) {
+         cl->New(addr);
+      }
+      TBranch *brPtr{nullptr};
+      TBranch **brPtrPtr{&brPtr};
+      ROOT::Internal::TreeUtils::SetBranchAddress(*(GetTreeReader()->GetTree()), fBranchName, addrOfAddr, brPtrPtr, cl,
+                                                  dt,
+                                                  /*isPtr*/ true, /*suppressErrorsForThisBranch*/ true);
+      assert(brPtr);
+      brPtr->SetAutoDelete(false);
+      if (strcmp(cl->GetName(), "TClonesArray") == 0) {
+         auto *be = dynamic_cast<TBranchElement *>(brPtr);
+         if (be)
+            new (addr) TClonesArray(be->GetClonesName());
+      }
+      // prepare_proxy();
+      fProxy->fRead = -1;
+      fProxy->fWhere = addr;
+      return [cl](void *p) { cl->Destructor(p, /*dtorOnly=*/true); };
+   } else if (auto dictAsDataType = dynamic_cast<TDataType *>(selectedDict)) {
+      // Case of POD top-level branch
+      dt = static_cast<EDataType>(dictAsDataType->GetType()); // returns Int_t but the data member is an EDataType
+      ROOT::Internal::TreeUtils::SetBranchAddress(*(GetTreeReader()->GetTree()), fBranchName, addr,
+                                                  /*branchPtr*/ nullptr, cl, dt, /*isPtr*/ false,
+                                                  /*suppressErrorsForThisBranch*/ true);
+      // prepare_proxy();
+      fProxy->fRead = -1;
+      fProxy->fWhere = addr;
+      return nullptr;
+   }
+
+   Error("TTreeReaderValueBase::SetAddress", "Unrecognized TTreeReaderValue branch (or leaf) setup.");
+   return nullptr;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 /// \brief Search a branch the name of which contains a "."
 /// \param[out] myLeaf The leaf identified by the name if found (can be untouched).
