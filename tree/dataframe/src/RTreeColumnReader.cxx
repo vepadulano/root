@@ -809,6 +809,13 @@ ROOT::Internal::RDF::RTreeGenericValueColumnReader::RTreeGenericValueColumnReade
                                                                                   const std::type_info &ti,
                                                                                   std::size_t maxBulkSize)
 {
+   // Load the first entry to avoid spurious warning messages from TTreeReader about TTree being switched that might
+   // cause unwanted problems
+   // This doesn't work and makes even more tests break
+   // if (r.GetCurrentEntry() == -1 && r.GetEntryStatus() == TTreeReader::EEntryStatus::kEntryNotLoaded){
+   //    r.GetTree()->LoadTree(0);
+   // }
+
    if (DatasetContainsIndexedFriends(r.GetTree()) || DatasetHasEntryList(r)) {
       fReader = std::make_unique<RTreeUntypedValueColumnReader>(r, colName, typeName, maxBulkSize);
       return;
