@@ -9,7 +9,6 @@
 #include <TMathBase.h>
 
 #include <bitset>
-#include <list>
 
 #include <TBranchElement.h>
 #include <TFriendElement.h>
@@ -54,18 +53,16 @@ void LoadBulk(ROOT::RVec<std::byte> &cachedValues, TBranch &branch, std::size_t 
 
    std::size_t nLoaded{};
    while (nLoaded < bulkSize) {
-      // assert we either have not loaded a bulk yet or we exhausted the last branch bulk
-      // assert(fBranchBulkSize == 0u || fBranchBulkBegin + fBranchBulkSize == fLoadedEntriesBegin + nLoaded);
 
       // GetEntriesSerialized does not allow reading a bulk starting from the middle of a basket, so we have to find
       // the first entry of the basket
-      const auto localEntry = bulkBegin - chainOffset + nLoaded;
+      const Long64_t localEntry = bulkBegin - chainOffset + nLoaded;
 
       // TMath::BinarySearch calls std::lower_bound
       // See same pattern in TBranch::GetBasketAndFirsts
       const Long64_t idxOfBasketContainingLocalEntry = TMath::BinarySearch(
          /*number of written baskets in the branch*/ branch.GetWriteBasket() + 1,
-         /*array of first entry of each basket*/ branch.GetBasketEntry(), static_cast<Long64_t>(localEntry));
+         /*array of first entry of each basket*/ branch.GetBasketEntry(), localEntry);
       const Long64_t basketBegin = branch.GetBasketEntry()[idxOfBasketContainingLocalEntry];
       if (lastBasketBegin != basketBegin || lastChainOffset != chainOffset) {
          // beginning of basket
@@ -192,18 +189,16 @@ void LoadBulkLeafCountArray(ROOT::RVec<std::byte> &cachedValues, ROOT::RVec<ROOT
    std::size_t nEntriesLoaded{};
    std::size_t nElementsLoaded{};
    while (nEntriesLoaded < bulkSize) {
-      // assert we either have not loaded a bulk yet or we exhausted the last branch bulk
-      // assert(fBranchBulkSize == 0u || fBranchBulkBegin + fBranchBulkSize == fLoadedEntriesBegin + nLoaded);
 
       // GetEntriesSerialized does not allow reading a bulk starting from the middle of a basket, so we have to find
       // the first entry of the basket
-      const auto localEntry = bulkBegin - chainOffset + nEntriesLoaded;
+      const Long64_t localEntry = bulkBegin - chainOffset + nEntriesLoaded;
 
       // TMath::BinarySearch calls std::lower_bound
       // See same pattern in TBranch::GetBasketAndFirsts
       const Long64_t idxOfBasketContainingLocalEntry = TMath::BinarySearch(
          /*number of written baskets in the branch*/ branch.GetWriteBasket() + 1,
-         /*array of first entry of each basket*/ branch.GetBasketEntry(), static_cast<Long64_t>(localEntry));
+         /*array of first entry of each basket*/ branch.GetBasketEntry(), localEntry);
       const Long64_t basketBegin = branch.GetBasketEntry()[idxOfBasketContainingLocalEntry];
       if (lastBasketBegin != basketBegin || lastChainOffset != chainOffset) {
          // beginning of basket
@@ -387,20 +382,21 @@ void *ROOT::Internal::RDF::RTreeOpaqueColumnReader::GetImpl(std::size_t entryInB
 
 void ROOT::Internal::RDF::RTreeOpaqueColumnReader::LoadImpl(const ROOT::Internal::RDF::RMaskedEntryRange &mask)
 {
-   if (fLastEntry == mask.GetFirstEntry())
+   const auto firstEntry = mask.GetFirstEntry();
+   if (fLastEntry == firstEntry)
       return;
 
    const auto validIndices = mask.GetValidIndices();
-   fLastEntry = mask.GetFirstEntry();
+   fLastEntry = firstEntry;
    if (validIndices.empty())
       return;
 
    std::fill(fIsCachedValueValidAtIdx.begin(), fIsCachedValueValidAtIdx.end(), false);
 
    for (auto idx : validIndices) {
-      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(mask.GetFirstEntry() + idx))
-         fTreeReader.SetEntry(mask.GetFirstEntry() + idx);
-      fIsCachedValueValidAtIdx[idx] = fTreeValue->GetAddress();
+      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(firstEntry + idx))
+         fTreeReader.SetEntry(firstEntry + idx);
+      fIsCachedValueValidAtIdx[idx] = fTreeValue->GetAddress() != nullptr;
    }
 }
 
@@ -431,11 +427,12 @@ void *ROOT::Internal::RDF::RTreeUntypedValueColumnReader::GetImpl(std::size_t en
 
 void ROOT::Internal::RDF::RTreeUntypedValueColumnReader::LoadImpl(const ROOT::Internal::RDF::RMaskedEntryRange &mask)
 {
-   if (fLastEntry == mask.GetFirstEntry())
+   const auto firstEntry = mask.GetFirstEntry();
+   if (fLastEntry == firstEntry)
       return;
 
    // Early return for the case of TBranchObject with split level zero, which cannot be read in a bulk
-   if (fTreeValue->IsBranchObjectUnsplit()) {
+   if (!fTreeValue->SupportsBulkReading()) {
       if (mask.GetBulkSize() > 1)
          throw std::runtime_error(
             "Cannot read TTree branch containing an unsplit TBranchObject with bulk size greater than 1.");
@@ -446,7 +443,7 @@ void ROOT::Internal::RDF::RTreeUntypedValueColumnReader::LoadImpl(const ROOT::In
    // This can only happen at first loading time, when the TTreeReader has begun traversing entries and the branch
    // proxy is set.
    if (fValueSize == 0) {
-      fValueSize = fTreeValue->GetValueSize();
+      fValueSize = fTreeValue->GetContentSize();
       // We tried to get a value size based on available dictionary information, but there was none. This happens when
       // we tried to read a value from a branch for the first time but the branch was missing (so that no dictionary
       // information was loaded before). In this case, we just invalidate the whole bulk
@@ -485,13 +482,13 @@ void ROOT::Internal::RDF::RTreeUntypedValueColumnReader::LoadImpl(const ROOT::In
       fCachedBranchAddressesRAII[idx] = std::unique_ptr<void, std::function<void(void *)>>(
          fCachedBranchAddresses[idx], fObjDeleter ? fObjDeleter : [](void *) {});
 
-      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(mask.GetFirstEntry() + idx))
-         fTreeReader.SetEntry(mask.GetFirstEntry() + idx);
+      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(firstEntry + idx))
+         fTreeReader.SetEntry(firstEntry + idx);
       fTreeValue->SetAddress(fCachedBranchAddresses[idx], fCachedBranchAddressesOfAddresses[idx]);
       fIsCachedValueValidAtIdx[idx] = bool(fTreeValue->Get());
    }
 
-   fLastEntry = mask.GetFirstEntry();
+   fLastEntry = firstEntry;
 }
 
 ROOT::Internal::RDF::RTreeUntypedValueColumnReader::RTreeUntypedValueColumnReader(TTreeReader &r,
@@ -564,6 +561,7 @@ void ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::LoadStdVector(std::size
       // Array is not contiguous, make a full copy of it.
       auto &dst = cachedValues[entryInBulk];
       dst.reserve(readerArraySize * fValueSize);
+      // dst has just been cleared by the outer call to LoadImpl which called this function
       for (std::size_t i{0}; i < readerArraySize; i++) {
          auto val = readerArray.At(i);
          std::copy(val, val + fValueSize, std::back_inserter(dst));
@@ -590,12 +588,13 @@ void ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::LoadRVec(std::size_t en
 
    auto &cachedValues = std::get<0>(fCachedValues);
 
-   // Caching the value type size since GetValueSize might be expensive.
+   // Caching the value type size since GetContentSize might be expensive.
    if (fValueSize == 0)
       fValueSize = readerArray.GetContentSize();
    assert(fValueSize > 0 && "Could not retrieve size of collection value type.");
    auto &dst = cachedValues[entryInBulk];
    dst.reserve(readerArraySize * fValueSize);
+   // dst has just been cleared by the outer call to LoadImpl which called this function
    for (std::size_t i{0}; i < readerArraySize; i++) {
       auto val = readerArray.At(i);
       std::copy(val, val + fValueSize, std::back_inserter(dst));
@@ -612,8 +611,8 @@ void ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::LoadRVec(std::size_t en
 
 void ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::LoadImpl(const ROOT::Internal::RDF::RMaskedEntryRange &mask)
 {
-
-   if (fLastEntry == mask.GetFirstEntry())
+   const auto firstEntry = mask.GetFirstEntry();
+   if (fLastEntry == firstEntry)
       return;
 
    const auto validIndices = mask.GetValidIndices();
@@ -630,8 +629,8 @@ void ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::LoadImpl(const ROOT::In
       fCachedValues);
 
    for (auto idx : validIndices) {
-      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(mask.GetFirstEntry() + idx))
-         fTreeReader.SetEntry(mask.GetFirstEntry() + idx);
+      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(firstEntry + idx))
+         fTreeReader.SetEntry(firstEntry + idx);
       switch (fCollectionType) {
       case ECollectionType::kStdArray: LoadStdArray(idx); break;
       case ECollectionType::kRVec:
@@ -641,7 +640,7 @@ void ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::LoadImpl(const ROOT::In
       }
    }
 
-   fLastEntry = mask.GetFirstEntry();
+   fLastEntry = firstEntry;
 }
 
 void *ROOT::Internal::RDF::RTreeUntypedArrayColumnReader::GetImpl(std::size_t entryInBulk)
@@ -704,11 +703,12 @@ void *ROOT::Internal::RDF::RMaskedColumnReader::GetImpl(std::size_t entryInBulk)
 
 void ROOT::Internal::RDF::RMaskedColumnReader::LoadImpl(const ROOT::Internal::RDF::RMaskedEntryRange &mask)
 {
-   if (fLastEntry == mask.GetFirstEntry())
+   const auto firstEntry = mask.GetFirstEntry();
+   if (fLastEntry == firstEntry)
       return;
 
    const auto validIndices = mask.GetValidIndices();
-   fLastEntry = mask.GetFirstEntry();
+   fLastEntry = firstEntry;
    if (validIndices.empty())
       return;
 
@@ -716,8 +716,8 @@ void ROOT::Internal::RDF::RMaskedColumnReader::LoadImpl(const ROOT::Internal::RD
    fValueReader->Load(mask);
    auto bulkSize = mask.GetBulkSize();
    for (decltype(bulkSize) idx = 0; idx < bulkSize; idx++) {
-      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(mask.GetFirstEntry() + idx))
-         fTreeReader.SetEntry(mask.GetFirstEntry() + idx);
+      if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(firstEntry + idx))
+         fTreeReader.SetEntry(firstEntry + idx);
       const std::bitset<64> treeMask{*fTreeValueMask->Get()};
       fIsCachedValueValidAtIdx[idx] = treeMask.test(fMaskIndex);
    }
@@ -755,12 +755,13 @@ void *ROOT::Internal::RDF::RTreeScalarBulkColumnReader::GetImpl(std::size_t entr
 
 void ROOT::Internal::RDF::RTreeScalarBulkColumnReader::LoadImpl(const ROOT::Internal::RDF::RMaskedEntryRange &mask)
 {
-   if (fLastEntry == mask.GetFirstEntry())
+   const auto firstEntry = mask.GetFirstEntry();
+   if (fLastEntry == firstEntry)
       return;
 
    // // Other readers may have changed the cursor
-   if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(mask.GetFirstEntry()))
-      fTreeReader.SetEntry(mask.GetFirstEntry());
+   if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(firstEntry))
+      fTreeReader.SetEntry(firstEntry);
 
    // Branch might be unavailable (e.g. missing from the curent tree)
    auto branch = fTreeValue->GetBranch();
@@ -771,20 +772,20 @@ void ROOT::Internal::RDF::RTreeScalarBulkColumnReader::LoadImpl(const ROOT::Inte
       return;
    }
 
-   auto *onDiskDict = fTreeValue->GetOnDiskDictionary();
+   auto *onDiskDict = fTreeValue->GetOnFileDictionary();
    auto bulkLoadFunction = GetBulkLoadFunction(fUserRequestedTypeInfo, *onDiskDict);
 
    // This can only happen at first loading time, when the TTreeReader has begun traversing entries and the branch
    // proxy is set.
    if (fValueSize == 0)
-      fValueSize = fTreeValue->GetValueSize();
+      fValueSize = fTreeValue->GetContentSize();
    assert(fValueSize > 0 && "Could not retrieve size of value type in RDataFrame TTree value column reader.");
    // First time setup for cache of bulk values
    if (fCachedValues.empty()) {
       fCachedValues.resize(fBulkSize * fValueSize);
    }
 
-   fLastEntry = mask.GetFirstEntry();
+   fLastEntry = firstEntry;
 
    bulkLoadFunction(fCachedValues, *branch, mask.GetBulkSize(), fLastEntry, branch->GetTree()->GetChainOffset(),
                     fCachedBuffer, fBranchBulkNumberOfEntries, fEntriesReadFromCachedBuffer, fLastBasketBegin,
@@ -858,13 +859,14 @@ void *ROOT::Internal::RDF::RTreeLeafCountArrayBulkColumnReader::GetImpl(std::siz
 void ROOT::Internal::RDF::RTreeLeafCountArrayBulkColumnReader::LoadImpl(
    const ROOT::Internal::RDF::RMaskedEntryRange &mask)
 {
-   if (fLastEntry == mask.GetFirstEntry()) {
+   const auto firstEntry = mask.GetFirstEntry();
+   if (fLastEntry == firstEntry) {
       return;
    }
 
    // Other readers may have changed the cursor
-   if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(mask.GetFirstEntry()))
-      fTreeReader.SetEntry(mask.GetFirstEntry());
+   if (fTreeReader.GetCurrentEntry() != static_cast<Long64_t>(firstEntry))
+      fTreeReader.SetEntry(firstEntry);
 
    // Branch might be unavailable (e.g. missing from the curent tree)
    auto branch = fTreeArray->GetBranch();
@@ -875,15 +877,15 @@ void ROOT::Internal::RDF::RTreeLeafCountArrayBulkColumnReader::LoadImpl(
       return;
    }
 
-   fLastEntry = mask.GetFirstEntry();
+   fLastEntry = firstEntry;
 
    fLeafCountSizesReader->LoadImpl(mask);
 
-   auto *onDiskDict = fTreeArray->GetOnDiskDictionary();
+   auto *onDiskDict = fTreeArray->GetOnFileDictionary();
    auto bulkLoadFunction =
       GetLeafCountArrayBulkLoadFunction(fUserRequestedValueTypeInfo, *onDiskDict, fLeafCountTypeInfo);
 
-   bulkLoadFunction(fCachedValues, fCachedViews, *branch, mask.GetBulkSize(), mask.GetFirstEntry(),
+   bulkLoadFunction(fCachedValues, fCachedViews, *branch, mask.GetBulkSize(), firstEntry,
                     branch->GetTree()->GetChainOffset(), fLeafCountSizesReader->fCachedValues, fBufElementsOffset,
                     fCachedBuffer, fBranchBulkNumberOfEntries, fEntriesReadFromCachedBuffer, fLastBasketBegin,
                     fLastChainOffset);

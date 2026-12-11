@@ -686,7 +686,7 @@ void ROOT::Internal::TTreeReaderArrayBase::CreateProxy()
          // may happen for example when the user explicitly requests a reader with a different type than the on-disk one
          // hoping to read it as such. We record the information of the true on-disk type and let other code detect and
          // use it appropriately.
-         fActualDict = branchActualType;
+         fOnFileDict = branchActualType;
       }
       if (nonCollTypeName) {
          Error("TTreeReaderArrayBase::CreateContentProxy()",

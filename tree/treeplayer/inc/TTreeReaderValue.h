@@ -93,24 +93,16 @@ public:
    ESetupStatus GetSetupStatus() const { return fSetupStatus; }
    virtual EReadStatus GetReadStatus() const { return fReadStatus; }
 
-   virtual std::size_t GetValueSize() const;
-
    /// If we are reading a leaf, return the corresponding TLeaf.
    TLeaf *GetLeaf() { return fLeaf; }
 
    void *GetAddress();
-   std::function<void(void *)> GetDeleter();
-   TDictionary *GetOnDiskDictionary() const;
-   void SetAddress(void *addr, void *addrOfAddr);
-   TBranch *GetBranch();
 
    const char *GetBranchName() const { return fBranchName; }
 
    virtual ~TTreeReaderValueBase();
 
    TTreeReader *GetTreeReader() const { return fTreeReader; }
-
-   bool IsBranchObjectUnsplit() const { return fIsBranchObjectUnsplit; }
 
 protected:
    TTreeReaderValueBase(TTreeReader *reader, const char *branchname, TDictionary *dict, bool opaqueRead = false);
@@ -138,6 +130,9 @@ protected:
    static std::string GetElementTypeName(const std::type_info &ti);
 
    void ErrorAboutMissingProxyIfNeeded();
+
+   TBranch *GetBranchImpl();
+   TDictionary *GetOnFileDictionaryImpl() const;
 
    bool fHaveLeaf : 1;                         ///< Whether the data is in a leaf
    bool fHaveStaticClassOffsets : 1;           ///< Whether !fStaticClassOffsets.empty()
@@ -182,9 +177,6 @@ protected:
    std::vector<Long64_t> fStaticClassOffsets;
    typedef EReadStatus (TTreeReaderValueBase::*Read_t)();
    Read_t fProxyReadFunc = &TTreeReaderValueBase::ProxyReadDefaultImpl; ///<! Pointer to the Read implementation to use.
-
-   // If true, the connected branch is a TBranchObject with split level zero, which cannot be read in a bulk
-   bool fIsBranchObjectUnsplit{false};
 
    // FIXME: re-introduce once we have ClassDefInline!
    // ClassDefOverride(TTreeReaderValueBase, 0);//Base class for accessors to data via TTreeReader
@@ -249,6 +241,9 @@ public:
    /// When wanting to read a bulk of values into an external memory buffer using the combination of GetContentSize,
    /// GetDeleter, SetAddress, SetEntry, Get, one can first call this function to check whether that would be possible.
    bool SupportsBulkReading() const { return fSupportsBulkReading; }
+
+   TDictionary *GetOnFileDictionary() const { return GetOnFileDictionaryImpl(); }
+   TBranch *GetBranch() { return GetBranchImpl(); }
 
 protected:
    const char *GetDerivedTypeName() const final { return fElementTypeName.c_str(); }

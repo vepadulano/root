@@ -251,7 +251,8 @@ public:
    /// Update the value at the address returned by GetValuePtr with the content corresponding to the given entry
    void Update(unsigned int slot, const ROOT::Internal::RDF::RMaskedEntryRange &mask) final
    {
-      if (static_cast<Long64_t>(mask.GetFirstEntry()) == fLastCheckedEntry[slot * CacheLineStep<Long64_t>()])
+      const auto firstEntry = mask.GetFirstEntry();
+      if (static_cast<Long64_t>(firstEntry) == fLastCheckedEntry[slot * CacheLineStep<Long64_t>()])
          return;
 
       std::for_each(fValues[slot].begin(), fValues[slot].end(), [&mask](auto *v) { v->Load(mask); });
@@ -259,7 +260,7 @@ public:
       for (decltype(bulkSize) i = 0; i < bulkSize; ++i) {
          if (mask[i]) {
             UpdateHelper(slot, i, ColumnTypes_t{}, TypeInd_t{});
-            fLastCheckedEntry[slot * CacheLineStep<Long64_t>()] = mask.GetFirstEntry();
+            fLastCheckedEntry[slot * CacheLineStep<Long64_t>()] = firstEntry;
          }
       }
    }

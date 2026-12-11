@@ -57,20 +57,21 @@ public:
    }
    void LoadImpl(const ROOT::Internal::RDF::RMaskedEntryRange &mask) final
    {
-      if (fLastEntry == mask.GetFirstEntry())
+      const auto firstEntry = mask.GetFirstEntry();
+      if (fLastEntry == firstEntry)
          return;
 
       const auto validIndices = mask.GetValidIndices();
       if (validIndices.empty())
          return;
 
-      fLastEntry = mask.GetFirstEntry();
+      fLastEntry = firstEntry;
 
       std::fill(fIsCachedValueValidAtIdx.begin(), fIsCachedValueValidAtIdx.end(), false);
 
       for (auto idx : validIndices) {
          fValuePtr.Bind(fCachedValues[idx].GetPtr<void>());
-         fIsCachedValueValidAtIdx[idx] = fProc.SetEntry(/*slot*/ 0, mask.GetFirstEntry() + idx);
+         fIsCachedValueValidAtIdx[idx] = fProc.SetEntry(/*slot*/ 0, firstEntry + idx);
       }
    }
 };

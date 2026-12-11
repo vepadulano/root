@@ -28,7 +28,8 @@ public:
    void SetAll(bool val) { std::fill(fMask.begin(), fMask.end(), val); }
    ROOT::RVec<std::size_t> GetValidIndices() const
    {
-      ROOT::RVec<std::size_t> validIndices{};
+      ROOT::RVec<std::size_t> validIndices;
+      validIndices.reserve(fMask.size());
       for (std::size_t i = 0; i < fMask.size(); ++i) {
          if (fMask[i])
             validIndices.push_back(i);

@@ -303,101 +303,6 @@ void *ROOT::Internal::TTreeReaderValueBase::GetAddress()
    return (Byte_t *)fProxy->GetWhere();
 }
 
-std::function<void(void *)> ROOT::Internal::TTreeReaderValueBase::GetDeleter()
-{
-   // Requesting a deleter only makes sense after the proxy has been setup and we can know the type of the value
-   // that's going to be read
-   if (!fProxy) {
-      // Most probably this is a case of a missing branch that has not been found yet, we can just return early
-      return nullptr;
-   }
-
-   auto *selectedDict = [&] { return (fActualDict && fDict && fActualDict != fDict) ? fActualDict : fDict; }();
-   if (auto dictAsClass = dynamic_cast<TClass *>(selectedDict))
-      return [dictAsClass](void *p) { dictAsClass->Destructor(p, /*dtorOnly=*/true); };
-
-   return [](void *) {};
-}
-
-TDictionary *ROOT::Internal::TTreeReaderValueBase::GetOnDiskDictionary() const
-{
-   assert(fActualDict);
-   return fActualDict;
-}
-
-void ROOT::Internal::TTreeReaderValueBase::SetAddress(void *addr, void *addrOfAddr)
-{
-   // assume we are connected to a TTreeReader and in turn it is connected to a TTree and we have information about
-   // the data type of the branch
-   assert(fTreeReader);
-   assert(fTreeReader->fTree);
-   assert(fDict);
-
-   if (!fProxy) {
-      // Most probably this is a case of a missing branch that has not been found yet, we can just return early
-      return;
-   }
-
-   TClass *cl{nullptr};
-   EDataType dt{EDataType::kOther_t};
-   auto *selectedDict = [&] { return (fActualDict && fDict && fActualDict != fDict) ? fActualDict : fDict; }();
-
-   if (fHaveLeaf && fLeaf) {
-      // Case of a leaf data member
-      fLeaf->SetAddress(addr);
-      // prepare_proxy();
-      fProxy->fRead = -1;
-      fProxy->fWhere = addr;
-   } else if (auto dictAsClass = dynamic_cast<TClass *>(selectedDict)) {
-      // Case of non-POD top-level branch
-      cl = dictAsClass;
-      if (strcmp(cl->GetName(), "TClonesArray") != 0) {
-         cl->New(addr);
-      }
-      TBranch *brPtr{nullptr};
-      TBranch **brPtrPtr{&brPtr};
-      ROOT::Internal::TreeUtils::SetBranchAddress(*(GetTreeReader()->GetTree()), fBranchName, addrOfAddr, brPtrPtr, cl,
-                                                  dt,
-                                                  /*isPtr*/ true, /*suppressErrorsForThisBranch*/ true);
-      assert(brPtr);
-      brPtr->SetAutoDelete(false);
-      if (strcmp(cl->GetName(), "TClonesArray") == 0) {
-         auto *be = dynamic_cast<TBranchElement *>(brPtr);
-         if (be)
-            new (addr) TClonesArray(be->GetClonesName());
-      }
-      // prepare_proxy();
-      fProxy->fRead = -1;
-      fProxy->fWhere = addr;
-   } else if (auto dictAsDataType = dynamic_cast<TDataType *>(selectedDict)) {
-      // Case of POD top-level branch
-      dt = static_cast<EDataType>(dictAsDataType->GetType()); // returns Int_t but the data member is an EDataType
-      ROOT::Internal::TreeUtils::SetBranchAddress(*(GetTreeReader()->GetTree()), fBranchName, addr,
-                                                  /*branchPtr*/ nullptr, cl, dt, /*isPtr*/ false,
-                                                  /*suppressErrorsForThisBranch*/ true);
-      // prepare_proxy();
-      fProxy->fRead = -1;
-      fProxy->fWhere = addr;
-   } else {
-      Error("TTreeReaderValueBase::SetAddress", "Unrecognized TTreeReaderValue branch (or leaf) setup.");
-   }
-}
-
-TBranch *ROOT::Internal::TTreeReaderValueBase::GetBranch()
-{
-   if (!fProxy) {
-      // Most probably this is a case of a missing branch that has not been found yet, we can just return early
-      return nullptr;
-   }
-
-   if (!fProxy->IsInitialized())
-      fProxy->Setup();
-
-   // This could return nullptr in case there is no branch set at the current entry (e.g. because the branch itself is
-   // missing)
-   return fProxy->fBranch;
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 /// \brief Search a branch the name of which contains a "."
 /// \param[out] myLeaf The leaf identified by the name if found (can be untouched).
@@ -965,6 +870,27 @@ void ROOT::Internal::TTreeReaderValueBase::ErrorAboutMissingProxyIfNeeded()
             "Value reader for branch %s not properly initialized, did you call "
             "TTreeReader::Set(Next)Entry() or TTreeReader::Next()?",
             fBranchName.Data());
+}
+
+TBranch *ROOT::Internal::TTreeReaderValueBase::GetBranchImpl()
+{
+   if (!fProxy) {
+      // Most probably this is a case of a missing branch that has not been found yet, we can just return early
+      return nullptr;
+   }
+
+   if (!fProxy->IsInitialized())
+      fProxy->Setup();
+
+   // This could return nullptr in case there is no branch set at the current entry (e.g. because the branch itself is
+   // missing)
+   return fProxy->fBranch;
+}
+
+TDictionary *ROOT::Internal::TTreeReaderValueBase::GetOnFileDictionaryImpl() const
+{
+   assert(fOnFileDict);
+   return fOnFileDict;
 }
 
 std::size_t ROOT::Internal::TTreeReaderValueBase::GetContentSizeImpl() const

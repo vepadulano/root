@@ -769,16 +769,11 @@ void ROOT::RDF::RNTupleDS::Finalize()
    // TODO(vpadulan): file staging is disabled with the current MT strategy, but it would be good to re-enable it.
    if (!ROOT::IsImplicitMTEnabled())
       fThreadStaging.join();
-   // If we have a chain with more files than the number of slots, the files opened at the end of the
-   // event loop won't be reused when the event loop restarts, so we can close them.
-   // Comment on the comment above: at the same time, keeping around the *last* files that were opened in the previous
-   // computation graph run is wrong, so why don't we just clear them at the end of every run anyway? if
-   // (fFileNames.size() > fNSlots) {
+
    fCurrentRanges.clear();
    fNextRanges.clear();
    fStagingArea.clear();
    fStagingArea.resize(fFileNames.size());
-   // }
 }
 
 void ROOT::RDF::RNTupleDS::SetNSlots(unsigned int nSlots)
