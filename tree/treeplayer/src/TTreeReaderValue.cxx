@@ -872,6 +872,11 @@ void ROOT::Internal::TTreeReaderValueBase::ErrorAboutMissingProxyIfNeeded()
             fBranchName.Data());
 }
 
+/// \brief Return pointer to branch proxied by this TTreeReaderValueBase
+///
+/// Internal method. Used by RDataFrame to keep track of the valid branch during
+/// the computation graph run. In certain cases the return value may be nullptr,
+/// e.g. when reading multiple files and the branch is missing from one or more.
 TBranch *ROOT::Internal::TTreeReaderValueBase::GetBranchImpl()
 {
    if (!fProxy) {
@@ -887,9 +892,12 @@ TBranch *ROOT::Internal::TTreeReaderValueBase::GetBranchImpl()
    return fProxy->fBranch;
 }
 
+/// \brief Return pointer to TDictionary corresponding to the on-file type information of the proxied branch.
+///
+/// Internal method. Used by RDataFrame to have information to dispatch to the correct bulk-reading template function
+/// instantiation.
 TDictionary *ROOT::Internal::TTreeReaderValueBase::GetOnFileDictionaryImpl() const
 {
-   assert(fOnFileDict);
    return fOnFileDict;
 }
 
@@ -925,7 +933,7 @@ std::size_t ROOT::Internal::TTreeReaderValueBase::GetContentSizeImpl() const
 
    // If the above failed, try with TBranchProxy
    if (!fProxy) {
-      // We are doing an opaque read: we're just interested in knowing if a value is there or not.
+      // In opaque read mode we're just interested in knowing if a value is there or not, so we skip the error.
       if (!fOpaqueRead)
          Error("TTreeReaderValueBase::GetContentSize()", "Proxy not set for branch %s. Cannot determine value size.",
                fBranchName.Data());

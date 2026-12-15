@@ -102,8 +102,6 @@ public:
 
    virtual ~TTreeReaderValueBase();
 
-   TTreeReader *GetTreeReader() const { return fTreeReader; }
-
 protected:
    TTreeReaderValueBase(TTreeReader *reader, const char *branchname, TDictionary *dict, bool opaqueRead = false);
    TTreeReaderValueBase(const TTreeReaderValueBase &);
